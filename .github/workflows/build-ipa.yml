@@ -5,13 +5,18 @@ on:
     branches: [ main ]
     tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS Runner label"
+        required: false
+        default: "macos-15"
 
 permissions:
   contents: write
 
 jobs:
   build-ipa:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15' }}
 
     steps:
       - name: Checkout repository
