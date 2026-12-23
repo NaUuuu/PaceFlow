@@ -1,0 +1,111 @@
+name: Build and Release iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version and build number
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION="$(tr -d ' \r\n' < VERSION)"
+          fi
+          BUILD_NUMBER="${GITHUB_RUN_NUMBER}"
+          TAG="v${VERSION}"
+          IPA_NAME="PaceFlow-${TAG}.ipa"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building PaceFlow ${TAG} (build ${BUILD_NUMBER})"
+
+      - name: Select latest Xcode
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+
+      - name: Build unsigned Release .app
+        run: |
+          xcodebuild \
+            -project PaceFlow.xcodeproj \
+            -scheme PaceFlow \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            MARKETING_VERSION="${{ steps.ver.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build_number }}" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify version metadata and package .ipa
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/PaceFlow.app"
+          test -d "$APP_PATH"
+          SHORT_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist")
+          BUNDLE_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP_PATH/Info.plist")
+          echo "Verified Info.plist -> CFBundleShortVersionString=$SHORT_VER, CFBundleVersion=$BUNDLE_VER"
+          if [ "$SHORT_VER" != "${{ steps.ver.outputs.version }}" ]; then
+            echo "Version mismatch!" >&2
+            exit 1
+          fi
+          if [ "$BUNDLE_VER" != "${{ steps.ver.outputs.build_number }}" ]; then
+            echo "Build number mismatch!" >&2
+            exit 1
+          fi
+          rm -rf Payload "${{ steps.ver.outputs.ipa_name }}"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -q "${{ steps.ver.outputs.ipa_name }}" Payload
+          ls -lh "${{ steps.ver.outputs.ipa_name }}"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.ipa_name }}
+          path: ${{ steps.ver.outputs.ipa_name }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          IPA="${{ steps.ver.outputs.ipa_name }}"
+          NOTES="PaceFlow ${TAG} (Build ${{ steps.ver.outputs.build_number }}) — 自用 iOS 跑步记录 App（无签 IPA，可供自签/侧载安装）。"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$IPA" --title "PaceFlow ${TAG}" --notes "$NOTES"
+          fi

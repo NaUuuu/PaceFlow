@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>PaceFlow</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>PaceFlow 需要访问健康数据以检查跑步记录同步状态。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>PaceFlow 需要将您的跑步里程、时长、卡路里及跑步路线导入到「健康」App 中。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>PaceFlow 需要在后台持续获取您的位置，以便锁屏或切换音乐时准确记录跑步里程与轨迹。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>PaceFlow 需要使用您的位置来准确计算跑步距离、配速并记录跑步路线。</string>
+	<key>NSMotionUsageDescription</key>
+	<string>PaceFlow 需要使用运动与健身数据来自动识别跑步/走路状态，并统计步频与步幅。</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>location</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>
