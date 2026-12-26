@@ -4,11 +4,13 @@ import CoreLocation
 enum MotionKind: String, Codable, Sendable, CaseIterable {
     case running
     case walking
+    case stationary
 
     var title: String {
         switch self {
         case .running: return "跑步"
         case .walking: return "走路"
+        case .stationary: return "停留"
         }
     }
 
@@ -16,6 +18,7 @@ enum MotionKind: String, Codable, Sendable, CaseIterable {
         switch self {
         case .running: return "figure.run"
         case .walking: return "figure.walk"
+        case .stationary: return "figure.stand"
         }
     }
 }
@@ -113,6 +116,14 @@ struct RunRecord: Codable, Sendable, Identifiable, Hashable {
 
     var walkingDuration: TimeInterval {
         segments.filter { $0.kind == .walking }.reduce(0) { $0 + $1.duration }
+    }
+
+    var stationaryDuration: TimeInterval {
+        segments.filter { $0.kind == .stationary }.reduce(0) { $0 + $1.duration }
+    }
+
+    var stationaryCount: Int {
+        segments.filter { $0.kind == .stationary && $0.duration >= 5 }.count
     }
 
     var runningDistanceMeters: Double {

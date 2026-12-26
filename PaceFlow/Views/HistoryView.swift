@@ -138,7 +138,7 @@ struct RunDetailView: View {
         ScrollView {
             VStack(spacing: 16) {
                 if run.route.count >= 2 {
-                    RouteMapCard(points: run.route)
+                    RouteMapCard(points: run.route, segments: run.segments)
                         .frame(height: 240)
                         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
@@ -185,52 +185,86 @@ struct RunDetailView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
+    private func motionColor(_ kind: MotionKind) -> Color {
+        switch kind {
+        case .running: return .accentColor
+        case .walking: return .teal
+        case .stationary: return .indigo
+        }
+    }
+
     private var runWalkBreakdownCard: some View {
-        let totalDur = max(1, run.runningDuration + run.walkingDuration)
+        let totalDur = max(1, run.runningDuration + run.walkingDuration + run.stationaryDuration)
         let runRatio = run.runningDuration / totalDur
+        let walkRatio = run.walkingDuration / totalDur
+        let stayRatio = run.stationaryDuration / totalDur
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text("跑步 / 走路分段")
+            Text("跑步 / 走路 / 停留分段")
                 .font(.headline)
 
             GeometryReader { geo in
                 HStack(spacing: 2) {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.accentColor)
-                        .frame(width: max(0, geo.size.width * runRatio))
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.teal)
-                        .frame(maxWidth: .infinity)
+                    if runRatio > 0 {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.accentColor)
+                            .frame(width: max(4, geo.size.width * runRatio))
+                    }
+                    if walkRatio > 0 {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.teal)
+                            .frame(width: max(4, geo.size.width * walkRatio))
+                    }
+                    if stayRatio > 0 {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.indigo)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
             .frame(height: 12)
 
-            HStack {
+            HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("跑步", systemImage: "figure.run")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
-                    Text("\(Formatters.distanceKm(run.runningDistanceMeters)) km · \(Formatters.duration(run.runningDuration))")
-                        .font(.caption)
+                    Text("\(Formatters.distanceKm(run.runningDistanceMeters)) km")
+                        .font(.subheadline.weight(.bold))
                         .monospacedDigit()
-                    Text("配速 \(Formatters.pace(run.runningPaceSecondsPerKm))")
-                        .font(.caption)
+                    Text("\(Formatters.duration(run.runningDuration)) · \(Formatters.pace(run.runningPaceSecondsPerKm))")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 4) {
                     Label("走路", systemImage: "figure.walk")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.teal)
-                    Text("\(Formatters.distanceKm(run.walkingDistanceMeters)) km · \(Formatters.duration(run.walkingDuration))")
-                        .font(.caption)
+                    Text("\(Formatters.distanceKm(run.walkingDistanceMeters)) km")
+                        .font(.subheadline.weight(.bold))
                         .monospacedDigit()
-                    Text("配速 \(Formatters.pace(run.walkingPaceSecondsPerKm))")
-                        .font(.caption)
+                    Text("\(Formatters.duration(run.walkingDuration)) · \(Formatters.pace(run.walkingPaceSecondsPerKm))")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("停留", systemImage: "figure.stand")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.indigo)
+                    Text(Formatters.duration(run.stationaryDuration))
+                        .font(.subheadline.weight(.bold))
+                        .monospacedDigit()
+                    Text(run.stationaryCount > 0 ? "停留 \(run.stationaryCount) 次" : "无明显停留")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if !run.segments.isEmpty {
@@ -239,14 +273,20 @@ struct RunDetailView: View {
                     ForEach(Array(run.segments.enumerated()), id: \.element.id) { idx, seg in
                         HStack {
                             Image(systemName: seg.kind.symbol)
-                                .foregroundStyle(seg.kind == .running ? Color.accentColor : Color.teal)
+                                .foregroundStyle(motionColor(seg.kind))
                                 .frame(width: 20)
                             Text("第\(idx + 1)段 · \(seg.kind.title)")
                                 .font(.caption.weight(.medium))
                             Spacer()
-                            Text("\(Formatters.distanceKm(seg.distanceMeters)) km")
-                                .font(.caption)
-                                .monospacedDigit()
+                            if seg.kind == .stationary {
+                                Text("静止")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("\(Formatters.distanceKm(seg.distanceMeters)) km")
+                                    .font(.caption)
+                                    .monospacedDigit()
+                            }
                             Text(Formatters.duration(seg.duration))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -377,8 +417,15 @@ private struct PolylineChunk: Identifiable {
     let coordinates: [CLLocationCoordinate2D]
 }
 
+private struct StopMarker: Identifiable {
+    let id = UUID()
+    let coordinate: CLLocationCoordinate2D
+    let duration: TimeInterval
+}
+
 private struct RouteMapCard: View {
     let points: [RoutePoint]
+    let segments: [ActivitySegment]
 
     private var chunks: [PolylineChunk] {
         guard !points.isEmpty else { return [] }
@@ -403,6 +450,26 @@ private struct RouteMapCard: View {
         return result
     }
 
+    private var stopMarkers: [StopMarker] {
+        segments.filter { $0.kind == .stationary && $0.duration >= 10 }.compactMap { seg in
+            guard let nearest = points.min(by: {
+                abs($0.timestamp.timeIntervalSince(seg.startTime)) < abs($1.timestamp.timeIntervalSince(seg.startTime))
+            }) else { return nil }
+            return StopMarker(
+                coordinate: CoordinateTransform.displayCoordinate(from: nearest.coordinate),
+                duration: seg.duration
+            )
+        }
+    }
+
+    private func strokeColor(for kind: MotionKind) -> Color {
+        switch kind {
+        case .running: return .accentColor
+        case .walking: return .teal
+        case .stationary: return .indigo
+        }
+    }
+
     private var mapRegion: MKCoordinateRegion {
         let coords = points.map { CoordinateTransform.displayCoordinate(from: $0.coordinate) }
         let lats = coords.map(\.latitude)
@@ -424,7 +491,13 @@ private struct RouteMapCard: View {
         Map(initialPosition: .region(mapRegion)) {
             ForEach(chunks) { chunk in
                 MapPolyline(coordinates: chunk.coordinates)
-                    .stroke(chunk.kind == .running ? Color.accentColor : Color.teal, lineWidth: 5)
+                    .stroke(strokeColor(for: chunk.kind), lineWidth: 5)
+            }
+            ForEach(stopMarkers) { stop in
+                Annotation("停留 \(Formatters.duration(stop.duration))", coordinate: stop.coordinate) {
+                    Circle().fill(.indigo).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                }
             }
             if let first = points.first {
                 Annotation("起点", coordinate: CoordinateTransform.displayCoordinate(from: first.coordinate)) {

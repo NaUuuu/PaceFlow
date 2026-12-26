@@ -46,6 +46,10 @@ final class RunTracker {
         segments.filter { $0.kind == .walking }.reduce(0) { $0 + $1.duration }
     }
 
+    var stationaryDuration: TimeInterval {
+        segments.filter { $0.kind == .stationary }.reduce(0) { $0 + $1.duration }
+    }
+
     var runningDistanceMeters: Double {
         segments.filter { $0.kind == .running }.reduce(0) { $0 + $1.distanceMeters }
     }
@@ -82,6 +86,7 @@ final class RunTracker {
     private var pendingMotionKind: MotionKind?
     private var pendingMotionSince: Date?
     private var lastHardwareMotionDate: Date?
+    private var lastMovementDate: Date?
 
     // Splits & draft autosave
     private var lastAnnouncedKm: Int = 0
@@ -145,6 +150,8 @@ final class RunTracker {
         currentMotionKind = .running
         pendingMotionKind = nil
         pendingMotionSince = nil
+        lastHardwareMotionDate = nil
+        lastMovementDate = now
         lastValidLocation = nil
         lastValidGPSDate = nil
         recentSamples = []
@@ -189,6 +196,7 @@ final class RunTracker {
         let now = Date()
         resumeTimestamp = now
         lastValidLocation = nil
+        lastMovementDate = now
         lastPedometerStepsInResume = 0
         lastPedometerDistanceInResume = 0
         segments.append(ActivitySegment(kind: currentMotionKind, startTime: now, endTime: now, distanceMeters: 0, steps: 0))
@@ -295,6 +303,8 @@ final class RunTracker {
         currentMotionKind = .running
         pendingMotionKind = nil
         pendingMotionSince = nil
+        lastHardwareMotionDate = nil
+        lastMovementDate = nil
         lastValidLocation = nil
         lastValidGPSDate = nil
         recentSamples = []
@@ -332,9 +342,15 @@ final class RunTracker {
                 guard let activity else { return }
                 let isRun = activity.running
                 let isWalk = activity.walking
+                let isStationary = activity.stationary
                 let lowConf = activity.confidence == .low
                 Task { @MainActor [weak self] in
-                    self?.handleMotionActivity(isRunning: isRun, isWalking: isWalk, isLowConfidence: lowConf)
+                    self?.handleMotionActivity(
+                        isRunning: isRun,
+                        isWalking: isWalk,
+                        isStationary: isStationary,
+                        isLowConfidence: lowConf
+                    )
                 }
             }
         }
@@ -358,6 +374,7 @@ final class RunTracker {
                 if !self.segments.isEmpty {
                     self.segments[self.segments.count - 1].endTime = now
                 }
+                self.checkStationaryInactivity(now: now)
                 self.refreshRollingPace(now: now)
                 self.persistDraftIfNeeded()
             }
@@ -404,10 +421,12 @@ final class RunTracker {
             // Suppress stationary jitter (< 1.5m while nearly still)
             let reportedSpeed = loc.speed >= 0 ? loc.speed : impliedSpeed
             if delta < 1.5 && reportedSpeed < 0.45 {
+                evaluateFallbackMotionKind(speed: reportedSpeed)
                 continue
             }
 
             lastValidLocation = loc
+            lastMovementDate = loc.timestamp
             accumulateDistance(delta, at: loc.timestamp)
             appendRoutePoint(loc)
             evaluateFallbackMotionKind(speed: reportedSpeed)
@@ -437,8 +456,16 @@ final class RunTracker {
             segments[segments.count - 1].steps += stepDelta
         }
 
+        if stepDelta >= 2 {
+            lastMovementDate = Date()
+        }
+
         if let cadencePerSec, cadencePerSec > 0 {
             currentCadenceSPM = cadencePerSec * 60.0
+            if currentMotionKind == .stationary {
+                let spm = cadencePerSec * 60.0
+                proposeMotionKind(spm >= 148 ? .running : .walking)
+            }
         }
 
         // Weak-GPS / tunnel fallback: if no accurate GPS fix for > 8s, fuse pedometer distance delta
@@ -452,7 +479,7 @@ final class RunTracker {
         }
     }
 
-    private func handleMotionActivity(isRunning: Bool, isWalking: Bool, isLowConfidence: Bool) {
+    private func handleMotionActivity(isRunning: Bool, isWalking: Bool, isStationary: Bool, isLowConfidence: Bool) {
         guard state == .running, !isLowConfidence else { return }
         if isRunning {
             lastHardwareMotionDate = Date()
@@ -460,12 +487,24 @@ final class RunTracker {
         } else if isWalking {
             lastHardwareMotionDate = Date()
             proposeMotionKind(.walking)
+        } else if isStationary {
+            lastHardwareMotionDate = Date()
+            proposeMotionKind(.stationary)
+        }
+    }
+
+    private func checkStationaryInactivity(now: Date) {
+        let idleSince = lastMovementDate ?? resumeTimestamp ?? now
+        if now.timeIntervalSince(idleSince) >= 5.0 {
+            currentCadenceSPM = nil
+            currentPaceSecondsPerKm = nil
+            proposeMotionKind(.stationary)
         }
     }
 
     private func evaluateFallbackMotionKind(speed: Double) {
         // Only use speed/cadence heuristic if hardware motion coprocessor hasn't reported recently
-        if let hwDate = lastHardwareMotionDate, Date().timeIntervalSince(hwDate) < 12 {
+        if let hwDate = lastHardwareMotionDate, Date().timeIntervalSince(hwDate) < 10 {
             return
         }
         let cadence = currentCadenceSPM ?? 0
@@ -473,6 +512,8 @@ final class RunTracker {
             proposeMotionKind(.running)
         } else if speed >= 0.45 && speed < 2.15 && cadence < 145 {
             proposeMotionKind(.walking)
+        } else if speed < 0.35 && cadence < 30 {
+            proposeMotionKind(.stationary)
         }
     }
 
@@ -488,8 +529,9 @@ final class RunTracker {
             pendingMotionSince = now
             return
         }
-        // Require 3 seconds of consistent signal before switching segments
-        if let since = pendingMotionSince, now.timeIntervalSince(since) >= 3.0 {
+        // Debounce: 3s to confirm stationary/run/walk, 2s to resume moving from stationary
+        let requiredDelay: TimeInterval = (currentMotionKind == .stationary && proposed != .stationary) ? 2.0 : 3.0
+        if let since = pendingMotionSince, now.timeIntervalSince(since) >= requiredDelay {
             if !segments.isEmpty {
                 segments[segments.count - 1].endTime = now
             }
@@ -505,7 +547,12 @@ final class RunTracker {
         totalDistanceMeters += deltaMeters
 
         let deltaKm = deltaMeters / 1000.0
-        let kcalFactor = (currentMotionKind == .running) ? 1.036 : 0.75
+        let kcalFactor: Double
+        switch currentMotionKind {
+        case .running: kcalFactor = 1.036
+        case .walking: kcalFactor = 0.75
+        case .stationary: kcalFactor = 0.0
+        }
         calories += deltaKm * store.settings.bodyWeightKg * kcalFactor
 
         if !segments.isEmpty {

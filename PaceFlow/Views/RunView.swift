@@ -88,7 +88,7 @@ struct RunView: View {
                     Text(tracker.state == .paused ? "已暂停" : tracker.currentMotionKind.title)
                 }
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tracker.currentMotionKind == .running ? Color.accentColor : Color.teal)
+                .foregroundStyle(motionColor(tracker.currentMotionKind))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
@@ -170,37 +170,62 @@ struct RunView: View {
         }
     }
 
-    private var runWalkLiveCard: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "figure.run")
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("跑步")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("\(Formatters.distanceKm(tracker.runningDistanceMeters)) km · \(Formatters.duration(tracker.runningDuration))")
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                }
-            }
-            Spacer()
-            Divider().frame(height: 26)
-            Spacer()
-            HStack(spacing: 8) {
-                Image(systemName: "figure.walk")
-                    .foregroundStyle(.teal)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("走路")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("\(Formatters.distanceKm(tracker.walkingDistanceMeters)) km · \(Formatters.duration(tracker.walkingDuration))")
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                }
-            }
+    private func motionColor(_ kind: MotionKind) -> Color {
+        switch kind {
+        case .running: return .accentColor
+        case .walking: return .teal
+        case .stationary: return .indigo
         }
-        .padding(.horizontal, 16)
+    }
+
+    private var runWalkLiveCard: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Label("跑步", systemImage: "figure.run")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text("\(Formatters.distanceKm(tracker.runningDistanceMeters)) km")
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+                Text(Formatters.duration(tracker.runningDuration))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider().frame(height: 36)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Label("走路", systemImage: "figure.walk")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.teal)
+                Text("\(Formatters.distanceKm(tracker.walkingDistanceMeters)) km")
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+                Text(Formatters.duration(tracker.walkingDuration))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider().frame(height: 36)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Label("停留", systemImage: "figure.stand")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                Text(Formatters.duration(tracker.stationaryDuration))
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+                Text("未移动")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
